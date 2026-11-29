@@ -42,6 +42,18 @@ test("digest CLI reports an unknown option with a help hint instead of a stack t
   assert.match(result.stderr, /^jsonl-digest: [^\r\n]*--humna[^\r\n]*--help[^\r\n]*\r?\n$/);
 });
 
+test("digest CLI rejects two input paths without writing a digest or stack trace", (t) => {
+  const first = tempDigestInput(t, "first.jsonl");
+  const second = tempDigestInput(t, "second.jsonl");
+  writeFileSync(first, '{"id":"t1","status":"open"}\n');
+  writeFileSync(second, '{"id":"t2","status":"done"}\n');
+  const result = spawnSync(process.execPath, [digestCli, first, second], { encoding: "utf8" });
+  assert.ifError(result.error);
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, "");
+  assert.match(result.stderr, /^jsonl-digest: Only one input path is allowed\. See --help for usage\.\r?\n$/);
+});
+
 test("digest CLI prints usage on stderr and exits successfully for --help", () => {
   const result = spawnSync(process.execPath, [digestCli, "--help"], { encoding: "utf8" });
   assert.ifError(result.error);

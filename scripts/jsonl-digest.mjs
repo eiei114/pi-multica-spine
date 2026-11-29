@@ -26,6 +26,9 @@ export function parseJsonlDigestCliArgs(argv = process.argv.slice(2)) {
     },
     allowPositionals: true,
   });
+  if (positionals.length > 1) {
+    throw new Error("Only one input path is allowed.");
+  }
   return {
     path: positionals[0],
     human: values.human ?? false,
