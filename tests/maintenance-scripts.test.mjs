@@ -509,6 +509,30 @@ test("parseCoverageSummary averages lib and extension ts files", () => {
   assert.equal(summary.lines, 75);
 });
 
+test("coverage parsing resets the section for bare TypeScript rows in a CRLF report", () => {
+  const output = [
+    "ℹ lib                                 |        |          |         |",
+    "ℹ  index.ts                          |  80.50 |    60.00 |   90.00 |",
+    "ℹ tests                               |        |          |         |",
+    "ℹ  index.ts                          |  10.00 |    20.00 |   30.00 |",
+    "ℹ extensions                          |        |          |         |",
+    "ℹ  index.ts                          |  70.00 |    75.50 |   80.50 |",
+  ].join("\r\n");
+
+  const expectedFiles = [
+    { file: "lib/index.ts", lines: 80.5, branches: 60, functions: 90 },
+    { file: "extensions/index.ts", lines: 70, branches: 75.5, functions: 80.5 },
+  ];
+  assert.deepEqual(parseCoverageFileRows(output), expectedFiles);
+  assert.deepEqual(parseCoverageSummary(output), {
+    lines: 75.25,
+    branches: 67.75,
+    functions: 85.25,
+    fileCount: 2,
+    files: expectedFiles,
+  });
+});
+
 const coverageGateScript = fileURLToPath(new URL("../scripts/coverage-gate.mjs", import.meta.url));
 
 for (const { name, report, stderr } of [
