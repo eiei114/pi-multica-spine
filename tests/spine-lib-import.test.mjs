@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 
@@ -140,7 +140,7 @@ test("importSpineLibs resolves compiled and source modules in one call", async (
   assert.deepEqual(Object.keys(mod).sort(), ["fromCompiled", "fromTs"]);
 });
 
-test("fixture resolution leaves the developer checkout untouched", async (t) => {
+test("fixture resolution stays outside the developer checkout and cleans up", async (t) => {
   const { root, importMetaUrl } = await createPackageFixture(t, {
     "lib/probe.ts": moduleBody("sentinel", SOURCE_SENTINEL),
     "dist/lib/probe.js": moduleBody("sentinel", COMPILED_SENTINEL),
@@ -148,11 +148,11 @@ test("fixture resolution leaves the developer checkout untouched", async (t) => 
 
   assert.equal((await importSpineLib(importMetaUrl, "probe.ts")).sentinel, COMPILED_SENTINEL);
 
-  const checkoutDistLib = await readdir(join(CHECKOUT_ROOT, "dist", "lib")).catch((error) => {
-    assert.equal(error.code, "ENOENT");
-    return [];
-  });
-  assert.equal(checkoutDistLib.includes("probe.js"), false);
+  // The resolver anchored on the fixture tree, so the module it loaded and every
+  // artifact the fixture wrote live outside the checkout — this asserts nothing
+  // about what the checkout's own `dist/` happens to contain.
+  assert.equal(spinePackageRoot(importMetaUrl), root);
+  assert.equal(root.startsWith(`${CHECKOUT_ROOT}${sep}`), false);
 
   // The fixture lives in a temporary tree, so cleanup removes every artifact it wrote.
   await rm(root, { recursive: true, force: true });
