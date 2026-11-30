@@ -1,15 +1,26 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 
 import { importSpineLib, importSpineLibs, spinePackageRoot } from "../scripts/spine-lib-import.mjs";
 
-const CHECKOUT_ROOT = fileURLToPath(new URL("..", import.meta.url));
+const CHECKOUT_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const COMPILED_SENTINEL = "compiled";
 const SOURCE_SENTINEL = "source";
+
+/**
+ * True only when `path` is the checkout root itself or one of its descendants.
+ * Built from `path.relative` so it is insensitive to whether the base path ends
+ * with a separator (`fileURLToPath(new URL(".."))` keeps a trailing slash, which
+ * makes a naive `${root}${sep}` prefix match silently accept nothing).
+ */
+function isInsideCheckout(path) {
+  const relativePath = relative(CHECKOUT_ROOT, resolve(path));
+  return relativePath === "" || (!relativePath.startsWith("..") && !isAbsolute(relativePath));
+}
 
 /** Every fixture module exports one named sentinel so the resolved branch is observable. */
 const moduleBody = (exportName, sentinel) =>
@@ -148,11 +159,22 @@ test("fixture resolution stays outside the developer checkout and cleans up", as
 
   assert.equal((await importSpineLib(importMetaUrl, "probe.ts")).sentinel, COMPILED_SENTINEL);
 
-  // The resolver anchored on the fixture tree, so the module it loaded and every
-  // artifact the fixture wrote live outside the checkout — this asserts nothing
-  // about what the checkout's own `dist/` happens to contain.
+  // The resolver anchored on the fixture tree, and the compiled artifact it actually
+  // loaded sits under that root — so this asserts nothing about what the checkout's
+  // own `dist/` happens to contain.
   assert.equal(spinePackageRoot(importMetaUrl), root);
-  assert.equal(root.startsWith(`${CHECKOUT_ROOT}${sep}`), false);
+  assert.equal(
+    join(spinePackageRoot(importMetaUrl), "dist", "lib", "probe.js"),
+    join(root, "dist", "lib", "probe.js"),
+  );
+
+  // Prove the containment check itself is not vacuous before relying on its `false`:
+  // known-inside paths must be reported as inside, including the checkout root and a
+  // path a mutated fixture would write. A vacuous detector (always false) fails here.
+  assert.equal(isInsideCheckout(join(CHECKOUT_ROOT, "dist", "lib", "probe.js")), true);
+  assert.equal(isInsideCheckout(join(root, "dist", "lib", "probe.js")), false);
+  assert.equal(isInsideCheckout(CHECKOUT_ROOT), true);
+  assert.equal(isInsideCheckout(root), false);
 
   // The fixture lives in a temporary tree, so cleanup removes every artifact it wrote.
   await rm(root, { recursive: true, force: true });
