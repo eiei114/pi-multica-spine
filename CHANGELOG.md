@@ -6,6 +6,12 @@ This project follows semantic versioning.
 
 ## [Unreleased]
 
+## [0.12.31] - 2026-12-10
+
+### Fixed
+
+- `jsonl-digest` no longer counts whitespace-only physical lines as `unknown` records. `parseJsonlLines` and `digestJsonlFileContent` now drop empty, CRLF-blank, space-only and tab-only lines while preserving nonblank malformed records. `computeJsonlDigest(parseJsonlLines(...))` matches `digestJsonlFileContent`, including `counts`, `lineCount` and `digest`; JSON, human-readable and CLI output contracts are unchanged.
+
 ## [0.12.30] - 2026-12-07
 
 ### Changed
