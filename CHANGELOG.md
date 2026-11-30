@@ -74,6 +74,7 @@ This project follows semantic versioning.
 
 ### Changed
 
+- `tests/spine-lib-import.test.mjs` now proves both `scripts/spine-lib-import.mjs` resolution branches with disposable temporary fixture trees instead of only loading the active checkout's real modules: `dist/lib/*.js` wins when both a compiled and a source module exist, the `lib/*.ts` source loads when the compiled file is absent (or `dist/lib/` is empty), `lib/` and `../lib/` prefixes normalize to the same module, and a missing module rejects with `ERR_MODULE_NOT_FOUND`. The fixtures never read or write the developer checkout's own `dist/`, `lib/` or packaging.
 - `examples/minimal-walkthrough/README.md` no longer implies the offline example covers everything `multica_spine_verify` checks. It now names the two live-repository checks (`git completion`, `local import closure`) the example skips, and states that its `VERIFIED` result does not predict a live verify pass because the fixture stores the placeholder `prHeadSha` `abc123`.
 - `tests/minimal-walkthrough.test.mjs` skips its stale `prHeadSha` assertion when the fixture is not inside a git checkout, or is inside one whose `HEAD` cannot resolve yet (`git init` with no commit). `checkGitCompletion()` returns `{ checked: false, blockers: [] }` outside a checkout and cannot compare `prHeadSha` against an unborn `HEAD`, so the blocker cannot exist there; the assertion still runs inside a checkout with a commit.
 
