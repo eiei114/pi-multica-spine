@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 
 This project follows semantic versioning.
 
+## [Unreleased]
+
+## [0.12.25] - 2026-12-02
+
+### Changed
+
+- Pin the Pi SDK dev/test dependencies to 1.6.0 (Dependabot `pi-sdk` group, PR #158's update) and realign `scripts/pi-sdk-smoke-contract.mjs`, `tests/pi-sdk-smoke-contract.test.mjs` and `docs/verification/pi-sdk-smoke.json` with the installed 1.6.0 SDK so `smoke:pi` passes against the actual Pi host.
+- `check:template` now requires the Pi dev-dependency baseline `1.6.x` instead of `1.5.x`, so a 1.6.0 pin no longer fails the guardrail. Pi 1.6.0 changed the extension component contract (`render()` returns `readonly string[]`); the extension registers tools and skills only and neither subclasses nor mutates `pi-tui` components, so no source change was needed.
+- `jsonl-digest` reports unreadable inputs, unknown option typos and extra input paths as ordinary CLI errors with a non-zero exit instead of a Node stack trace (PR #150, #154, #156).
+- `check:changelog` validates that the ROADMAP `Published version` has a dated CHANGELOG entry (PR #149), so a published version can no longer be missing its release notes.
+- The coverage gate reports input errors instead of failing silently (PR #153), and idea-status reports a malformed cursor as a cursor error (PR #152).
+
+### Tests
+
+- `tests/spine-lib-import.test.mjs` now proves both `scripts/spine-lib-import.mjs` resolution branches with disposable temporary fixture trees instead of only loading the active checkout's real modules: `dist/lib/*.js` wins when both a compiled and a source module exist, the `lib/*.ts` source loads when the compiled file is absent (or `dist/lib/` is empty), `lib/` and `../lib/` prefixes normalize to the same module, and a missing module rejects with `ERR_MODULE_NOT_FOUND`. The fixtures never read or write the developer checkout's own `dist/`, `lib/` or packaging (PR #161).
+- `examples/minimal-walkthrough/README.md` no longer implies the offline example covers everything `multica_spine_verify` checks. It now names the two live-repository checks (`git completion`, `local import closure`) the example skips, and states that its `VERIFIED` result does not predict a live verify pass because the fixture stores the placeholder `prHeadSha` `abc123`.
+- `tests/minimal-walkthrough.test.mjs` skips its stale `prHeadSha` assertion when the fixture is not inside a git checkout, or is inside one whose `HEAD` cannot resolve yet (`git init` with no commit). `checkGitCompletion()` returns `{ checked: false, blockers: [] }` outside a checkout and cannot compare `prHeadSha` against an unborn `HEAD`, so the blocker cannot exist there; the assertion still runs inside a checkout with a commit.
+- Cover the offline maintenance plan's live-adapter skip (PR #148), the offline maintenance docs checker on fixture trees (PR #155), coverage parsing across mixed Windows report sections (PR #157), the JSON file store atomic write/lock/stale-lock paths (PR #162) and the workflow catalog store quarantine and traversal guards (PR #163).
+
 ## [0.12.24] - 2026-11-18
 
 ### Changed
@@ -69,14 +88,6 @@ This project follows semantic versioning.
 ### Changed
 
 - Update `@earendil-works/pi-*` dependencies to `0.99.1`.
-
-## [Unreleased]
-
-### Changed
-
-- `tests/spine-lib-import.test.mjs` now proves both `scripts/spine-lib-import.mjs` resolution branches with disposable temporary fixture trees instead of only loading the active checkout's real modules: `dist/lib/*.js` wins when both a compiled and a source module exist, the `lib/*.ts` source loads when the compiled file is absent (or `dist/lib/` is empty), `lib/` and `../lib/` prefixes normalize to the same module, and a missing module rejects with `ERR_MODULE_NOT_FOUND`. The fixtures never read or write the developer checkout's own `dist/`, `lib/` or packaging.
-- `examples/minimal-walkthrough/README.md` no longer implies the offline example covers everything `multica_spine_verify` checks. It now names the two live-repository checks (`git completion`, `local import closure`) the example skips, and states that its `VERIFIED` result does not predict a live verify pass because the fixture stores the placeholder `prHeadSha` `abc123`.
-- `tests/minimal-walkthrough.test.mjs` skips its stale `prHeadSha` assertion when the fixture is not inside a git checkout, or is inside one whose `HEAD` cannot resolve yet (`git init` with no commit). `checkGitCompletion()` returns `{ checked: false, blockers: [] }` outside a checkout and cannot compare `prHeadSha` against an unborn `HEAD`, so the blocker cannot exist there; the assertion still runs inside a checkout with a commit.
 
 ## [0.12.14] - 2026-09-27
 
