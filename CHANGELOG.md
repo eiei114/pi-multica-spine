@@ -6,6 +6,14 @@ This project follows semantic versioning.
 
 ## [Unreleased]
 
+## [0.12.27] - 2026-12-03
+
+### Added
+
+- `check:pack-contents` (`scripts/check-pack-contents.mjs`) compares the `npm pack --dry-run --json` file list with the exported `SHIPPED_PATH_ALLOWLIST` and with the README `## Package contents` table, reporting both error classes by path: `documented shipped path missing from npm pack output` and `packed path is not documented in SHIPPED_PATH_ALLOWLIST`. The manifest `files` entries are directory prefixes and `prepack` runs `npm run build`, so the real tarball holds paths (`dist/lib/*.js`, `CONTEXT.md`, `SECURITY.md`, `skills/`) that `files` alone never enumerates; this is the part the README-versus-`files` guard could not see. `package.json` itself is an explicit implicit-path allowance because npm ships the manifest without listing it.
+- `check:pack-contents` is wired into `npm run ci` right after `check:readme`, and the README Development section names it in the `npm run ci` description alongside the offline, no-publish note.
+- `tests/check-pack-contents.test.mjs` covers the clean case, both error classes (by path, including directory prefixes), the fail-closed paths, the pack-JSON shapes, the CLI exit codes and the allowlist-to-README sync in both directions.
+
 ## [0.12.26] - 2026-12-03
 
 ### Changed

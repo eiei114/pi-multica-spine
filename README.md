@@ -306,7 +306,7 @@ npm install
 npm run ci
 ```
 
-`npm run ci` runs build, typecheck, `npm test`, the actual Pi SDK host smoke (`smoke:pi`), `check:coverage`, `check:changelog`, `check:readme`, `check:template`, `check:sandbox-checklist`, `check:sandbox-rehearsal`, `check:sandbox-evidence`, `check:idea-entry`, `check:vault-idea-entry`, `check:idea-status`, `check:idea-retention`, `check:live-sandbox-smoke`, `check:maintenance-live-smoke`, `check:maintenance-entry`, `check:maintenance-entry-docs`, `check:production-rehearsal`, `check:production-gate`, `pack:check`, `pack:smoke` (install tarball + digest CLI), both walkthrough smokes, and `npm pack --dry-run`.
+`npm run ci` runs build, typecheck, `npm test`, the actual Pi SDK host smoke (`smoke:pi`), `check:coverage`, `check:changelog`, `check:readme`, `check:pack-contents`, `check:template`, `check:sandbox-checklist`, `check:sandbox-rehearsal`, `check:sandbox-evidence`, `check:idea-entry`, `check:vault-idea-entry`, `check:idea-status`, `check:idea-retention`, `check:live-sandbox-smoke`, `check:maintenance-live-smoke`, `check:maintenance-entry`, `check:maintenance-entry-docs`, `check:production-rehearsal`, `check:production-gate`, `pack:check`, `pack:smoke` (install tarball + digest CLI), both walkthrough smokes, and `npm pack --dry-run`.
 
 Individual checks:
 
@@ -314,8 +314,11 @@ Individual checks:
 npm run typecheck
 npm test
 npm run test:coverage
+npm run check:pack-contents
 npm run pack:check
 ```
+
+`npm run check:pack-contents` compares the `npm pack --dry-run` file list with `SHIPPED_PATH_ALLOWLIST` in `scripts/check-pack-contents.mjs` and with the `## Package contents` table above, so a documented path that the tarball stops shipping (or a packed path nobody documented) fails the check before a release. It stays offline: no network and no publish.
 
 ## Release
 
