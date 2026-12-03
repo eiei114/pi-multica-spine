@@ -6,6 +6,15 @@ This project follows semantic versioning.
 
 ## [Unreleased]
 
+## [0.12.26] - 2026-12-03
+
+### Changed
+
+- The README install pin now names `0.12.25`, the version actually published on npm (`npm view pi-multica-spine version`), instead of the stale `0.12.21`.
+- The README `Workflow operations` heading drops its `(v0.5.0+)` version marker; the workflow scripts are no longer version-scoped in the README, so the heading no longer advertises a nine-minor-old feature line.
+- `check:readme` now rejects a README version-scope marker such as `(v0.5.0+)` that is older than the current `package.json` minor line, so a stale marker cannot reappear silently.
+- The ROADMAP `Published version` row records `0.12.25` so the README pin and the release-state guard agree with npm, and the freshness row is refreshed to 2026-12-03 (2026-W49).
+
 ## [0.12.25] - 2026-12-02
 
 ### Changed

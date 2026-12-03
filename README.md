@@ -100,7 +100,7 @@ Replace `pi-multica-spine` with the exact `name` from `package.json` when you fo
 Pin a specific version when you want reproducible installs:
 
 ```bash
-pi install npm:pi-multica-spine@0.12.21
+pi install npm:pi-multica-spine@0.12.25
 ```
 
 ### Pi skill entry points
@@ -249,7 +249,7 @@ State is repo-local:
 
 Issue identifiers are stored canonically as opaque strings. Filenames are ASCII-safe slugs with a short hash suffix.
 
-## Workflow operations (v0.5.0+)
+## Workflow operations
 
 Repo-local scripts drive the Hermes Idea-to-Build lane against live Multica projects. JSON is the default CLI output; pass `--human` for summaries and `--color` (TTY opt-in) when supported.
 
