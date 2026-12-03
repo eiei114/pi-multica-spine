@@ -66,6 +66,45 @@ export function validateReadmeToolAlignment(content, extensionSource = "") {
 
 const PACKAGE_CONTENTS_SECTION_HEADING = /^## Package contents\b.*$/m;
 
+// A README heading or sentence may scope a feature to a version line with a
+// marker such as `(v0.5.0+)`. Those markers are the part of the README that
+// drifts silently: nothing else in the repo compares them with the shipped
+// version, so a heading can keep advertising a feature line several minors
+// behind the package. `(v0.12+)` and `(v0.12.25+)` are both accepted.
+const VERSION_SCOPE_MARKER = /\(\s*v(\d+)\.(\d+)(?:\.\d+)?\+\s*\)/g;
+
+export function extractVersionScopeMarkers(content = "") {
+  return [...String(content).replace(/\r\n/g, "\n").matchAll(VERSION_SCOPE_MARKER)].map((match) => ({
+    marker: match[0],
+    minor: `${match[1]}.${match[2]}`,
+  }));
+}
+
+/**
+ * Reject a README version-scope marker that names a minor line older than the
+ * current `package.json` version. Markers on the current or a newer minor line
+ * are accepted; an unparsable version skips the comparison.
+ */
+export function validateReadmeVersionScopeMarkers(content = "", version) {
+  const errors = [];
+  const current = String(version ?? "").match(/^(\d+)\.(\d+)\./);
+  if (!current) {
+    return { ok: true, errors, markers: extractVersionScopeMarkers(content) };
+  }
+  const currentMinor = `${current[1]}.${current[2]}`;
+  const currentMinorNumber = Number(current[1]) * 1_000_000 + Number(current[2]);
+  const markers = extractVersionScopeMarkers(content);
+  for (const marker of markers) {
+    const [major, minor] = marker.minor.split(".").map(Number);
+    if (major * 1_000_000 + minor < currentMinorNumber) {
+      errors.push(
+        `README version marker ${marker.marker.trim()} is older than the current minor line ${currentMinor}`,
+      );
+    }
+  }
+  return { ok: errors.length === 0, errors, markers, currentMinor };
+}
+
 /**
  * Normalize a `files` entry or a README table path so that `dist/`, `dist`,
  * `./dist/` and `dist\\` all compare equal. npm `files` entries are
@@ -290,7 +329,7 @@ export function validateRoadmapFreshness(content, packageVersion, { minOpenSeeds
   return { ok: errors.length === 0, errors, versions, openSeeds, scopedSeeds };
 }
 
-export function validateReadme(content, { version, ciScript, extensionSource, roadmapContent, packageFiles, validateRegisteredTools = false, validateDocsSection = false, validatePackageContents = false } = {}) {
+export function validateReadme(content, { version, ciScript, extensionSource, roadmapContent, packageFiles, validateRegisteredTools = false, validateDocsSection = false, validatePackageContents = false, validateVersionScopeMarkers = false } = {}) {
   content = content.replace(/\r\n/g, "\n");
   const errors = [];
   const fenceLines = content.split("\n").filter((line) => FENCE.test(line.trim()));
@@ -352,6 +391,11 @@ export function validateReadme(content, { version, ciScript, extensionSource, ro
     errors.push(...packageContents.errors);
   }
 
+  if (validateVersionScopeMarkers) {
+    const versionScope = validateReadmeVersionScopeMarkers(content, version);
+    errors.push(...versionScope.errors);
+  }
+
   if (roadmapContent !== undefined) {
     const roadmapFreshness = validateRoadmapFreshness(roadmapContent, version);
     errors.push(...roadmapFreshness.errors);
@@ -403,6 +447,7 @@ export function runCheckReadme({
     validateRegisteredTools: true,
     validateDocsSection: true,
     validatePackageContents: true,
+    validateVersionScopeMarkers: true,
   });
   if (!result.ok) {
     console.error(result.errors.join("\n"));

@@ -2,15 +2,15 @@
 
 > Maintenance context for `pi-multica-spine`. Repo-level only — **not** shipped in the npm tarball.
 >
-> Refreshed for 2026-W49 on 2026-12-02. `ROADMAP.md` is the authoritative roadmap source; no separate roadmap file is required.
+> Refreshed for 2026-W49 on 2026-12-03. `ROADMAP.md` is the authoritative roadmap source; no separate roadmap file is required.
 
 ## Current release status
 
 | Item | Value |
 | --- | --- |
-| Published version | **0.12.21** (npm) |
-| Working-tree version | `0.12.25` |
-| Roadmap freshness | Refreshed 2026-12-02 (2026-W49) |
+| Published version | **0.12.25** (npm) |
+| Working-tree version | `0.12.26` |
+| Roadmap freshness | Refreshed 2026-12-03 (2026-W49) |
 | Entry skills | `/skill:idea-to-build` · `/skill:maintenance-build` |
 | Vault entry | `scripts/workflow-vault-idea-entry.mjs` (offline check covered by `npm run ci`) |
 | Production gate | **CLOSED** (`productionAllowed=false`) |

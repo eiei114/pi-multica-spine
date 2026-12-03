@@ -22,6 +22,7 @@ import {
   validateReadmeDocsSectionAlignment,
   validateReadmePackageContents,
   validateReadmeToolAlignment,
+  validateReadmeVersionScopeMarkers,
   validateRoadmapFreshness,
   runCheckReadme,
 } from "../scripts/check-readme.mjs";
@@ -494,6 +495,54 @@ test("validateReadme rejects stray fence closer after maintenance-build entry sk
   const result = validateReadme(content, { version: "0.12.7", roadmapContent: sampleRoadmap });
   assert.equal(result.ok, false);
   assert.match(result.errors.join("\n"), /stray fenced-code closer after maintenance-build entry skill/);
+});
+
+test("validateReadmeVersionScopeMarkers rejects a marker older than the current minor line", () => {
+  const content = [
+    "```bash",
+    "pi install npm:pi-multica-spine@0.12.25",
+    "```",
+    "",
+    "## Workflow operations (v0.5.0+)",
+  ].join("\n");
+  const result = validateReadmeVersionScopeMarkers(content, "0.12.26");
+  assert.equal(result.ok, false);
+  assert.match(result.errors.join("\n"), /version marker \(v0\.5\.0\+\) is older than the current minor line 0\.12/);
+});
+
+test("validateReadmeVersionScopeMarkers accepts current, differing-patch and absent markers", () => {
+  const content = [
+    "## Workflow operations (v0.12+)",
+    "",
+    "## Older notes (v0.12.24+)",
+    "",
+    "## Workflow operations",
+  ].join("\n");
+  const result = validateReadmeVersionScopeMarkers(content, "0.12.26");
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.markers.map((marker) => marker.minor), ["0.12", "0.12"]);
+});
+
+test("validateReadmeVersionScopeMarkers skips the comparison when the version is unavailable", () => {
+  const result = validateReadmeVersionScopeMarkers("## Workflow operations (v0.5.0+)", undefined);
+  assert.equal(result.ok, true);
+  assert.equal(result.markers.length, 1);
+});
+
+test("validateReadme wires the version-scope marker guard when asked", () => {
+  const content = [
+    "```bash",
+    "pi install npm:pi-multica-spine@0.12.7",
+    "```",
+    "",
+    "## Workflow operations (v0.5.0+)",
+  ].join("\n");
+  const guarded = validateReadme(content, { version: "0.12.7", validateVersionScopeMarkers: true });
+  assert.equal(guarded.ok, false);
+  assert.match(guarded.errors.join("\n"), /version marker/);
+
+  const unguarded = validateReadme(content, { version: "0.12.7" });
+  assert.equal(unguarded.errors.some((error) => error.includes("version marker")), false);
 });
 
 test("parseCoverageSummary averages lib and extension ts files", () => {
