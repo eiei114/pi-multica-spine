@@ -53,6 +53,8 @@ Important: tags or releases created by `GITHUB_TOKEN` do not reliably fan out in
 - [ ] `repository.url` points to the real GitHub repository
 - [ ] npm Trusted Publisher is configured
 - [ ] `npm run ci` passes
-- [ ] `npm pack --dry-run` contains only intended files
+- [ ] `npm run check:pack-contents` passes, so the tarball holds only documented shipped paths
 - [ ] CHANGELOG.md has the release date
+
+`npm run check:pack-contents` (also part of `npm run ci`) runs `scripts/check-pack-contents.mjs`, which compares the `npm pack --dry-run --json` file list with `SHIPPED_PATH_ALLOWLIST` and with the README `## Package contents` table. It fails the build by path, reporting `documented shipped path missing from npm pack output` and `packed path is not documented in SHIPPED_PATH_ALLOWLIST`, so the tarball check no longer needs a manual list comparison. The check stays offline: no network, no publish.
 
