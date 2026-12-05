@@ -6,6 +6,12 @@ This project follows semantic versioning.
 
 ## [Unreleased]
 
+## [0.12.28] - 2026-12-06
+
+### Fixed
+
+- `IdeaSessionManifestStore.writeOnce` and `patch` now take the manifest file lock and re-read the manifest inside the lock, so two concurrent `writeOnce` calls for different sessions cannot both win and a concurrent `patch` cannot overwrite a racing write. A conflicting second session still fails with the existing immutability error.
+
 ## [0.12.27] - 2026-12-03
 
 ### Added
