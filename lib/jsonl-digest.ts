@@ -14,8 +14,17 @@ const ANSI = {
   yellow: "\u001B[33m",
 };
 
+/**
+ * A physical JSONL line that carries no record: empty, or only spaces/tabs/CR.
+ * Interior CRLF blank lines and space/tab-only lines must not become counted
+ * "unknown" records, while a nonblank malformed line still counts as one.
+ */
+function isBlankJsonlLine(line: string): boolean {
+  return line.trim().length === 0;
+}
+
 export function parseJsonlLines(content: string): string[] {
-  return content.trim().split(/\n+/).filter(Boolean);
+  return content.split("\n").filter((line) => !isBlankJsonlLine(line));
 }
 
 function parseJsonlStatusFallback(line: string): string {
@@ -165,25 +174,20 @@ function computeJsonlDigestFromLines(lines: Iterable<string>): JsonlDigestResult
   return { counts: sortedCounts, lineCount, digest };
 }
 
+/**
+ * Yield one physical line at a time, splitting exactly like parseJsonlLines so
+ * both entry points count the same records, and skipping whitespace-only lines
+ * (including the CR of a CRLF-bearing blank line).
+ */
 function* iterateJsonlLines(content: string): Generator<string> {
-  let lineStart = content.search(/\S/u);
-  if (lineStart === -1) return;
-
-  let contentEnd = content.length;
-  while (contentEnd > lineStart && /\s/u.test(content[contentEnd - 1])) {
-    contentEnd--;
-  }
-
-  while (lineStart < contentEnd) {
-    const lineEnd = content.indexOf("\n", lineStart);
-    if (lineEnd === -1 || lineEnd >= contentEnd) {
-      yield content.slice(lineStart, contentEnd);
-      return;
-    }
-    if (lineEnd > lineStart) yield content.slice(lineStart, lineEnd);
-
-    lineStart = lineEnd + 1;
-    while (lineStart < contentEnd && content[lineStart] === "\n") lineStart++;
+  let lineStart = 0;
+  for (;;) {
+    const newline = content.indexOf("\n", lineStart);
+    const lineEnd = newline === -1 ? content.length : newline;
+    const line = content.slice(lineStart, lineEnd);
+    if (!isBlankJsonlLine(line)) yield line;
+    if (newline === -1) return;
+    lineStart = newline + 1;
   }
 }
 
