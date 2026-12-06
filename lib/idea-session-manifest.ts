@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { Type, type Static } from "typebox";
-import { readJsonFile, writeJsonAtomic } from "./json-file-store.ts";
+import { readJsonFile, withFileLock, writeJsonAtomic } from "./json-file-store.ts";
 import { StringEnum } from "./schema.ts";
 import { SPINE_STATE_ROOT } from "./types.ts";
 import { assertValid, validateSchema } from "./validation.ts";
@@ -33,23 +33,27 @@ export class IdeaSessionManifestStore {
     return assertValid(validateSchema(IdeaSessionManifestSchema, raw), "Invalid idea session manifest");
   }
   async writeOnce(input: Omit<IdeaSessionManifest, "schemaVersion" | "createdAt" | "updatedAt"> & { now?: string }): Promise<IdeaSessionManifest> {
-    const existing = await this.load();
-    if (existing) {
-      if (existing.sessionId !== input.sessionId || existing.invocationToken !== input.invocationToken) {
-        throw new Error("Idea session manifest is immutable and already bound to a different session");
+    return withFileLock(this.manifestPath(), async () => {
+      const existing = await this.load();
+      if (existing) {
+        if (existing.sessionId !== input.sessionId || existing.invocationToken !== input.invocationToken) {
+          throw new Error("Idea session manifest is immutable and already bound to a different session");
+        }
+        return existing;
       }
-      return existing;
-    }
-    const now = input.now ?? new Date().toISOString();
-    const manifest: IdeaSessionManifest = { schemaVersion: 1, ...input, createdAt: now, updatedAt: now };
-    await writeJsonAtomic(this.manifestPath(), manifest);
-    return manifest;
+      const now = input.now ?? new Date().toISOString();
+      const manifest: IdeaSessionManifest = { schemaVersion: 1, ...input, createdAt: now, updatedAt: now };
+      await writeJsonAtomic(this.manifestPath(), manifest);
+      return manifest;
+    });
   }
   async patch(patch: Partial<Pick<IdeaSessionManifest, "workflowRunId" | "parentIdentifier" | "parentIssueId" | "vaultIdeaNotePath" | "reviewArtifactPath" | "closeoutEvidencePath" | "lifecycleStatus">>, now?: string): Promise<IdeaSessionManifest> {
-    const existing = await this.load();
-    if (!existing) throw new Error("Idea session manifest not found");
-    const updated = { ...existing, ...patch, updatedAt: now ?? new Date().toISOString() };
-    await writeJsonAtomic(this.manifestPath(), updated);
-    return updated;
+    return withFileLock(this.manifestPath(), async () => {
+      const existing = await this.load();
+      if (!existing) throw new Error("Idea session manifest not found");
+      const updated = { ...existing, ...patch, updatedAt: now ?? new Date().toISOString() };
+      await writeJsonAtomic(this.manifestPath(), updated);
+      return updated;
+    });
   }
 }
