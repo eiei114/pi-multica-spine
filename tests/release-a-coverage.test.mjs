@@ -366,6 +366,35 @@ test("retention separates a missing review artifact from an escaped evidence pat
     assert.equal((await buildRetentionDryRunReport([record], 2)).exitCode, 1);
   });
 
+  await t.test("directory link pointing outside with no artifact there stays an escape, not a missing artifact", async () => {
+    const { cwd, record } = await reviewedSession("ret-escape-empty-");
+    const artifactsDir = join(cwd, SPINE_STATE_ROOT, "canary-artifacts", "run1");
+    const outside = await mkdtemp(join(tmpdir(), "ret-outside-empty-"));
+    await mkdir(join(outside, "final"), { recursive: true });
+    await rm(artifactsDir, { recursive: true, force: true });
+    await symlink(outside, artifactsDir, process.platform === "win32" ? "junction" : "dir");
+    const candidate = await classifyRetentionCandidate(record, 2);
+    assert.equal(candidate.state, "blocked");
+    assert.match(candidate.reason, /Path escapes session root: /);
+    assert.doesNotMatch(candidate.reason, /Review artifact missing/);
+    assert.doesNotMatch(candidate.reason, /Evidence path blocked/);
+    assert.match(candidate.next ?? "", /--verbose$/);
+    assert.equal((await buildRetentionDryRunReport([record], 2)).exitCode, 1);
+  });
+
+  await t.test("dir symlink for the leaf final directory pointing outside with no artifact stays an escape", async () => {
+    const { cwd, record } = await reviewedSession("ret-escape-leaf-");
+    const finalDir = join(cwd, SPINE_STATE_ROOT, "canary-artifacts", "run1", "final");
+    const outside = await mkdtemp(join(tmpdir(), "ret-outside-leaf-"));
+    await rm(finalDir, { recursive: true, force: true });
+    await symlink(outside, finalDir, process.platform === "win32" ? "junction" : "dir");
+    const candidate = await classifyRetentionCandidate(record, 2);
+    assert.equal(candidate.state, "blocked");
+    assert.match(candidate.reason, /Path escapes session root: /);
+    assert.doesNotMatch(candidate.reason, /Review artifact missing/);
+    assert.equal((await buildRetentionDryRunReport([record], 2)).exitCode, 1);
+  });
+
   await t.test("unknown records still outrank blocked records in the exit code", async () => {
     const { cwd, record } = await reviewedSession("ret-precedence-");
     await rm(join(cwd, artifactRelative));

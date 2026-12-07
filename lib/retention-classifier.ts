@@ -1,5 +1,5 @@
 import { lstat, realpath } from "node:fs/promises";
-import { isAbsolute, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import { sha256Hex } from "./hash.ts";
 import { readJsonFile } from "./json-file-store.ts";
 import type { IdeaSessionInventoryRecord } from "./idea-session-inventory.ts";
@@ -24,7 +24,26 @@ interface EvidencePathVerdict { outcome: EvidencePathOutcome; reason?: string }
 const MISSING_EVIDENCE_PATH_CODES = new Set(["ENOENT", "ENOTDIR"]);
 function isMissingEvidencePathError(error: unknown): boolean { return typeof error === "object" && error !== null && MISSING_EVIDENCE_PATH_CODES.has(String((error as { code?: unknown }).code)); }
 async function isMissingPath(path: string): Promise<boolean> { try { await lstat(path); return false; } catch (error) { if (isMissingEvidencePathError(error)) return true; throw error; } }
-async function inspectEvidencePath(root: string, target: string): Promise<EvidencePathVerdict> { if ((await isMissingPath(root)) || (await isMissingPath(target))) return { outcome: "missing" }; const rootReal = await realpath(root); const targetReal = await realpath(target); const rel = relative(rootReal, targetReal); if (rel.startsWith("..") || isAbsolute(rel)) return { outcome: "escaped", reason: `Path escapes session root: ${target}` }; if ((await lstat(targetReal)).isSymbolicLink()) return { outcome: "escaped", reason: `Symlink escape blocked: ${target}` }; return { outcome: "contained" }; }
+async function findExistingAncestor(path: string): Promise<string | undefined> { let current = path; for (;;) { if (!(await isMissingPath(current))) return current; const parent = dirname(current); if (parent === current) return undefined; current = parent; } }
+function isOutsideRoot(rootReal: string, candidateReal: string): boolean { const rel = relative(rootReal, candidateReal); return rel.startsWith("..") || isAbsolute(rel); }
+async function inspectEvidencePath(root: string, target: string): Promise<EvidencePathVerdict> {
+  if (await isMissingPath(root)) return { outcome: "missing" };
+  const rootReal = await realpath(root);
+  if (!(await isMissingPath(target))) {
+    const targetReal = await realpath(target);
+    if (isOutsideRoot(rootReal, targetReal)) return { outcome: "escaped", reason: `Path escapes session root: ${target}` };
+    if ((await lstat(targetReal)).isSymbolicLink()) return { outcome: "escaped", reason: `Symlink escape blocked: ${target}` };
+    return { outcome: "contained" };
+  }
+  // The artifact itself is absent. Before calling that a repairable gap, resolve the nearest
+  // existing ancestor: if it lands outside the session root (for example a directory link
+  // pointing at an empty outside directory) the containment verdict must stay `escaped`, so
+  // a pruned artifact can never downgrade an escape into `--rebuild` guidance.
+  const ancestor = await findExistingAncestor(dirname(target));
+  if (!ancestor) return { outcome: "missing" };
+  if (isOutsideRoot(rootReal, await realpath(ancestor))) return { outcome: "escaped", reason: `Path escapes session root: ${target}` };
+  return { outcome: "missing" };
+}
 export async function classifyRetentionCandidate(record: IdeaSessionInventoryRecord, inventoryGeneration: number, options: { now?: Date } = {}): Promise<RetentionCandidateReport> {
   const base = { sessionId: record.sessionId, workflowRunId: record.workflowRunId };
   if (!record.canaryPath) return { ...base, state: "unknown", reason: "Missing canary path", next: "/skill:idea-status --rebuild" };
