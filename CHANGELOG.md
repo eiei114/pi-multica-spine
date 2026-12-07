@@ -6,6 +6,12 @@ This project follows semantic versioning.
 
 ## [Unreleased]
 
+## [0.12.29] - 2026-12-07
+
+### Fixed
+
+- The retention dry-run no longer reports a pruned human final review artifact as `Evidence path blocked`. `classifyRetentionCandidate` now separates three evidence-path outcomes: contained, escaped (a path outside the session root, or a symlink, which stays `blocked` with the previous wording), and missing. A missing artifact reports `Review artifact missing: <relative path>` and points `next` at `/skill:idea-status --rebuild`, so an operator can tell "do not touch this session" from "re-derive the evidence". Missing artifacts are classified as `blocked`, so `buildRetentionDryRunReport` keeps its exit-code precedence (`unknown` 2 > `blocked` 1 > clean 0) and a genuine escape block is not hidden behind an undetermined record.
+
 ## [0.12.28] - 2026-12-06
 
 ### Fixed
