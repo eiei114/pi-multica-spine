@@ -6,6 +6,13 @@ This project follows semantic versioning.
 
 ## [Unreleased]
 
+## [0.12.30] - 2026-12-07
+
+### Changed
+
+- Pin the Pi SDK dev/test dependencies to 1.7.0 (Dependabot `pi-sdk` group, PR #171) and realign `scripts/pi-sdk-smoke-contract.mjs`, `tests/pi-sdk-smoke-contract.test.mjs` and `docs/verification/pi-sdk-smoke.json` with the installed 1.7.0 SDK so `smoke:pi` passes against the actual Pi host.
+- `check:template` now requires the Pi dev-dependency baseline `1.7.x` instead of `1.6.x`, so a 1.7.0 pin no longer fails the guardrail. Pi 1.7.0's only breaking change removes install telemetry (`SettingsManager.getEnableInstallTelemetry()` / `setEnableInstallTelemetry()`, `PI_TELEMETRY` and `/api/report-install`), none of which this extension references; `build`, `typecheck` and the unit suite pass against 1.7.0 without a source change.
+
 ## [0.12.29] - 2026-12-07
 
 ### Fixed
