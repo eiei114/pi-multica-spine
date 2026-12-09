@@ -6,6 +6,12 @@ This project follows semantic versioning.
 
 ## [Unreleased]
 
+## [0.12.32] - 2026-12-10
+
+### Fixed
+
+- Route `handoff issue identifier` and `handoff PR URL` misses, including stale PR URLs and omitted issue identifiers, to `multica_spine_handoff` when higher-priority blockers are clear instead of recommending verification again.
+
 ## [0.12.31] - 2026-12-10
 
 ### Fixed
