@@ -9,7 +9,7 @@
 | Item | Value |
 | --- | --- |
 | Published version | **0.12.25** (npm) |
-| Working-tree version | `0.12.31` |
+| Working-tree version | `0.12.32` |
 | Roadmap freshness | Refreshed 2026-12-03 (2026-W49) |
 | Entry skills | `/skill:idea-to-build` · `/skill:maintenance-build` |
 | Vault entry | `scripts/workflow-vault-idea-entry.mjs` (offline check covered by `npm run ci`) |
