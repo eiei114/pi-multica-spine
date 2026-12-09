@@ -34,6 +34,34 @@ test("digest CLI reports missing input on stderr without a stack trace", (t) => 
   assert.match(result.stderr, /ENOENT/);
 });
 
+test("digest CLI reports an unknown option with a help hint instead of a stack trace", () => {
+  const result = spawnSync(process.execPath, [digestCli, "--humna"], { encoding: "utf8" });
+  assert.ifError(result.error);
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, "");
+  assert.match(result.stderr, /^jsonl-digest: [^\r\n]*--humna[^\r\n]*--help[^\r\n]*\r?\n$/);
+});
+
+test("digest CLI rejects two input paths without writing a digest or stack trace", (t) => {
+  const first = tempDigestInput(t, "first.jsonl");
+  const second = tempDigestInput(t, "second.jsonl");
+  writeFileSync(first, '{"id":"t1","status":"open"}\n');
+  writeFileSync(second, '{"id":"t2","status":"done"}\n');
+  const result = spawnSync(process.execPath, [digestCli, first, second], { encoding: "utf8" });
+  assert.ifError(result.error);
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, "");
+  assert.match(result.stderr, /^jsonl-digest: Only one input path is allowed\. See --help for usage\.\r?\n$/);
+});
+
+test("digest CLI prints usage on stderr and exits successfully for --help", () => {
+  const result = spawnSync(process.execPath, [digestCli, "--help"], { encoding: "utf8" });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, "");
+  assert.match(result.stderr, /^usage: jsonl-digest \[--human\] \[--color\|--no-color\] <tasks\.jsonl>\r?\n/);
+});
+
 test("digest CLI writes one JSON line by default for a valid input", (t) => {
   const input = tempDigestInput(t, "tasks.jsonl");
   const content = '{"id":"t1","status":"open"}\n';
@@ -73,6 +101,30 @@ test("parseJsonlLines ignores blank lines", () => {
   assert.equal(parseJsonlLines('{"status":"open"}\n\n').length, 1);
 });
 
+test("parseJsonlLines skips whitespace-only physical lines but keeps malformed records", () => {
+  const content =
+    '{"id":"t1","status":"open"}\r\n \r\n\t\n{"id":"t2","status":"done"}\r\n\r\nnot-json\r\n   \n{"id":"t3","status":"open"}';
+  const lines = parseJsonlLines(content);
+  assert.deepEqual(lines, [
+    '{"id":"t1","status":"open"}\r',
+    '{"id":"t2","status":"done"}\r',
+    "not-json\r",
+    '{"id":"t3","status":"open"}',
+  ]);
+});
+
+test("whitespace-only lines no longer count as unknown records on either entry point", () => {
+  const content =
+    '{"status":"open"}\r\n  \r\n\t\n{"status":"done"}\n\r\n{"status":"bogus\r\n';
+  const expected = { counts: { done: 1, open: 1, unknown: 1 }, lineCount: 3 };
+  const lazy = digestJsonlFileContent(content);
+  const eager = computeJsonlDigest(parseJsonlLines(content));
+  assert.deepEqual(lazy.counts, expected.counts);
+  assert.equal(lazy.lineCount, expected.lineCount);
+  assert.deepEqual(eager, lazy);
+  assert.match(lazy.digest, /^[a-f0-9]{64}$/);
+});
+
 test("digestJsonlFileContent preserves parsing semantics when consuming lines lazily", () => {
   const contents = [
     "",
@@ -80,6 +132,9 @@ test("digestJsonlFileContent preserves parsing semantics when consuming lines la
     '\n  {"status":"done"}\n\n{"status":"open"}\r\n',
     '{"status":"done"}\n   \n{"status":"open"}\n',
     '{"status":"open"}\r\n{"status":"done"}',
+    '{"status":"open"}\r\n\r\n \t\r\n{"status":"done"}\r\n',
+    '{"status":"done"}\n\t \nnot-json\n \n{"status":"open"}',
+    '\r\n\r\n{"status":"open"}\n \n',
   ];
   for (const content of contents) {
     assert.deepEqual(

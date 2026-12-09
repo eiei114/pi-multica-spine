@@ -26,6 +26,9 @@ export function parseJsonlDigestCliArgs(argv = process.argv.slice(2)) {
     },
     allowPositionals: true,
   });
+  if (positionals.length > 1) {
+    throw new Error("Only one input path is allowed.");
+  }
   return {
     path: positionals[0],
     human: values.human ?? false,
@@ -36,7 +39,13 @@ export function parseJsonlDigestCliArgs(argv = process.argv.slice(2)) {
 }
 
 export function runJsonlDigestCli(argv = process.argv.slice(2)) {
-  const config = parseJsonlDigestCliArgs(argv);
+  let config;
+  try {
+    config = parseJsonlDigestCliArgs(argv);
+  } catch (error) {
+    console.error(`jsonl-digest: ${error.message} See --help for usage.`);
+    return 1;
+  }
   if (config.help || !config.path) {
     console.error("usage: jsonl-digest [--human] [--color|--no-color] <tasks.jsonl>");
     console.error("  default: JSON output (stable, pipe-friendly)");

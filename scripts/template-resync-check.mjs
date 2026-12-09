@@ -12,15 +12,15 @@ const repoRoot = join(scriptDir, "..");
 
 export const TEMPLATE_RESYNC_BASELINE = {
   templateRef: "pi-extension-template@0.3.4",
-  piPeerBaseline: "1.5.x",
+  piPeerBaseline: "1.7.x",
   piPeerPackages: [
     "@earendil-works/pi-agent-core",
     "@earendil-works/pi-ai",
     "@earendil-works/pi-coding-agent",
     "@earendil-works/pi-tui",
   ],
-  expectedPeerMajor: "1.5",
-  lastReviewed: "2026-11-07",
+  expectedPeerMajor: "1.7",
+  lastReviewed: "2026-12-07",
 };
 
 export const TEMPLATE_RESYNC_RULES = [

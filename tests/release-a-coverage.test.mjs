@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, readFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, rm, symlink } from "node:fs/promises";
 import { dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -98,9 +98,12 @@ test("operations view states and cursor", () => {
   assert.equal(complete.dataState, "CORRUPT_SOURCE");
   const noMatch = buildOperationsViewV1({ command: "idea-status", inventory: inv, workflowRunId: "missing" });
   assert.equal(noMatch.dataState, "NO_MATCHES");
-  const cursor = encodeOperationsCursor({ schemaVersion: 1, inventoryGeneration: 2, queryHash: "idea-status::status", lastSortKey: "2026-01-02T00:00:00.000Z:s1" });
-  const paged = buildOperationsViewV1({ command: "idea-status", inventory: inv, cursor: decodeOperationsCursor(cursor), pageSize: 1 });
+  const cursor = { schemaVersion: 1, inventoryGeneration: 2, queryHash: "idea-status::status", lastSortKey: "2026-01-02T00:00:00.000Z:s1" };
+  const decoded = decodeOperationsCursor(encodeOperationsCursor(cursor));
+  assert.deepEqual(decoded, cursor);
+  const paged = buildOperationsViewV1({ command: "idea-status", inventory: inv, cursor: decoded, pageSize: 1 });
   assert.equal(paged.truncated, true);
+  assert.deepEqual(decodeOperationsCursor(paged.nextCursor), { ...cursor, lastSortKey: "2026-01-03T00:00:00.000Z:s2" });
   const clean = buildOperationsViewV1({ command: "idea-status", inventory: emptyInventory([record({ lifecycleStatus: "active" })]), retentionDryRun: true });
   assert.equal(clean.nextAction.reasonCode, "RETENTION_REPORT");
   const emptyRetention = buildOperationsViewV1({ command: "idea-status --retention-dry-run", inventory: emptyInventory(), retentionDryRun: true });
@@ -115,7 +118,26 @@ test("operations view states and cursor", () => {
   assert.equal(err.exitCode, 64);
   const internal = mapWorkflowOperationsError(wrapUnknownOperationsError(new Error("boom")));
   assert.equal(internal.exitCode, 70);
-  assert.throws(() => decodeOperationsCursor(Buffer.from(JSON.stringify({ schemaVersion: 9 }), "utf8").toString("base64url")));
+});
+
+test("malformed operations cursors are reported as cursor errors", async (t) => {
+  for (const [label, payload] of [
+    ["non-JSON", "not JSON"],
+    ["JSON null", "null"],
+    ["missing required fields", '{"schemaVersion":1,"inventoryGeneration":2}'],
+    ["wrong field type", '{"schemaVersion":1,"inventoryGeneration":2,"queryHash":"idea-status::status","lastSortKey":5}'],
+    ["unsupported version", '{"schemaVersion":9,"inventoryGeneration":2,"queryHash":"idea-status::status","lastSortKey":"key"}'],
+  ]) {
+    await t.test(label, () => {
+      const encoded = Buffer.from(payload, "utf8").toString("base64url");
+      assert.throws(() => decodeOperationsCursor(encoded), (error) => {
+        const view = mapWorkflowOperationsError(wrapUnknownOperationsError(error));
+        assert.equal(view.exitCode, 2);
+        assert.equal(view.nextAction.reasonCode, "CURSOR_MISMATCH");
+        return true;
+      });
+    });
+  }
 });
 
 test("operations renderer", () => {
@@ -283,6 +305,107 @@ test("retention eligible and blocked deep paths", async () => {
   assert.match(tooYoung.reason, new RegExp(`${IDEA_SESSION_FUTURE_REVIEW_WINDOW_DAYS}-day`));
   const noLedger = await classifyRetentionCandidate({ ...record, workflowRunId: "missing" }, 2);
   assert.equal(noLedger.state, "unknown");
+});
+
+test("retention separates a missing review artifact from an escaped evidence path", async (t) => {
+  const artifactRelative = join(SPINE_STATE_ROOT, "canary-artifacts", "run1", "final", "10-human-final-review.md");
+  const reviewedSession = async (prefix) => {
+    const cwd = await mkdtemp(join(tmpdir(), prefix));
+    const manifest = createHermesCompositeManifest();
+    const binding = { schemaVersion: 1, multicaProjectId: "proj", projectKey: "P", adapterId: manifest.adapterId, adapterVersion: manifest.adapterVersion, artifactRoot: ".multica-spine/canary-artifacts", enabledOptionalStages: [], projectGrants: [], humanOwnedActions: [], roleRoutes: Object.fromEntries(manifest.roles.map((role) => [role, { agentId: "agent_worker" }])), autoAdvancePolicy: "autonomous", executionMode: "autonomous_until_final", humanGate: "start_and_final", deliveryPolicy: { prRequired: false, releaseAllowed: false, productionAllowed: false, destructiveAllowed: false } };
+    await new ProjectWorkflowBindingStore(cwd).save(binding);
+    const runStore = new WorkflowRunStateStore(cwd);
+    await runStore.create({ workflowRunId: "run1", multicaProjectId: binding.multicaProjectId, adapterId: manifest.adapterId, adapterVersion: manifest.adapterVersion, adapterBundleHash: manifest.derivedBundleHash, executionMode: binding.executionMode, initialStageId: "capture" });
+    const ledger = { ...(await runStore.load("run1")), currentStageId: "final_package", workflowStatus: "completed" };
+    await runStore.save(ledger);
+    const liveCli = { async getIssue(id) { return { id, identifier: "DOT-1", status: "done" }; }, async transitionStageIssue(id, status) { return { id, status }; }, async writeParentSummary() { return {}; } };
+    await runResumableHumanFinalReview({ canaryPath: cwd, projectId: binding.multicaProjectId, parentIssueId: "parent", workflowRunId: "run1" }, { verdict: "approved", reviewer: "t" }, { liveCli, runStore });
+    const journalPath = join(cwd, SPINE_STATE_ROOT, "review-journal", "run1.json");
+    const journal = JSON.parse(await readFile(journalPath, "utf8"));
+    journal.updatedAt = new Date(Date.now() - 8 * 86_400_000).toISOString();
+    await writeFile(journalPath, JSON.stringify(journal), "utf8");
+    return { cwd, record: { sessionId: "s1", invocationToken: "t", canaryPath: cwd, workflowRunId: "run1", lifecycleStatus: "reviewed", stateUpdatedAt: journal.updatedAt, manifestPresent: true, ledgerPresent: true, corrupt: false } };
+  };
+
+  await t.test("contained review artifact keeps the previous eligible verdict", async () => {
+    const { record } = await reviewedSession("ret-contained-");
+    const candidate = await classifyRetentionCandidate(record, 2);
+    assert.equal(candidate.state, "eligible_for_future_review");
+    assert.equal((await buildRetentionDryRunReport([record], 2)).exitCode, 0);
+  });
+
+  await t.test("pruned review artifact reports its own reason instead of a blocked path", async () => {
+    const { cwd, record } = await reviewedSession("ret-missing-");
+    await rm(join(cwd, artifactRelative));
+    const candidate = await classifyRetentionCandidate(record, 2);
+    assert.equal(candidate.state, "blocked");
+    assert.doesNotMatch(candidate.reason, /Evidence path blocked/);
+    assert.doesNotMatch(candidate.reason, /escapes session root|Symlink escape blocked/);
+    assert.match(candidate.reason, /^Review artifact missing: /);
+    assert.match(candidate.reason, /10-human-final-review\.md$/);
+    assert.match(candidate.next ?? "", /\/skill:idea-status --rebuild$/);
+    const report = await buildRetentionDryRunReport([record], 2);
+    assert.equal(report.blocked.length, 1);
+    assert.equal(report.unknown.length, 0);
+    assert.equal(report.exitCode, 1);
+  });
+
+  await t.test("evidence path pointing outside the session root stays blocked with the escape reason", async () => {
+    const { cwd, record } = await reviewedSession("ret-escape-");
+    const artifactsDir = join(cwd, SPINE_STATE_ROOT, "canary-artifacts", "run1");
+    const outside = await mkdtemp(join(tmpdir(), "ret-outside-"));
+    await mkdir(join(outside, "final"), { recursive: true });
+    await writeFile(join(outside, "final", "10-human-final-review.md"), "outside\n", "utf8");
+    await rm(artifactsDir, { recursive: true, force: true });
+    await symlink(outside, artifactsDir, process.platform === "win32" ? "junction" : "dir");
+    const candidate = await classifyRetentionCandidate(record, 2);
+    assert.equal(candidate.state, "blocked");
+    assert.match(candidate.reason, /Path escapes session root: /);
+    assert.doesNotMatch(candidate.reason, /Review artifact missing/);
+    assert.match(candidate.next ?? "", /--verbose$/);
+    assert.equal((await buildRetentionDryRunReport([record], 2)).exitCode, 1);
+  });
+
+  await t.test("directory link pointing outside with no artifact there stays an escape, not a missing artifact", async () => {
+    const { cwd, record } = await reviewedSession("ret-escape-empty-");
+    const artifactsDir = join(cwd, SPINE_STATE_ROOT, "canary-artifacts", "run1");
+    const outside = await mkdtemp(join(tmpdir(), "ret-outside-empty-"));
+    await mkdir(join(outside, "final"), { recursive: true });
+    await rm(artifactsDir, { recursive: true, force: true });
+    await symlink(outside, artifactsDir, process.platform === "win32" ? "junction" : "dir");
+    const candidate = await classifyRetentionCandidate(record, 2);
+    assert.equal(candidate.state, "blocked");
+    assert.match(candidate.reason, /Path escapes session root: /);
+    assert.doesNotMatch(candidate.reason, /Review artifact missing/);
+    assert.doesNotMatch(candidate.reason, /Evidence path blocked/);
+    assert.match(candidate.next ?? "", /--verbose$/);
+    assert.equal((await buildRetentionDryRunReport([record], 2)).exitCode, 1);
+  });
+
+  await t.test("dir symlink for the leaf final directory pointing outside with no artifact stays an escape", async () => {
+    const { cwd, record } = await reviewedSession("ret-escape-leaf-");
+    const finalDir = join(cwd, SPINE_STATE_ROOT, "canary-artifacts", "run1", "final");
+    const outside = await mkdtemp(join(tmpdir(), "ret-outside-leaf-"));
+    await rm(finalDir, { recursive: true, force: true });
+    await symlink(outside, finalDir, process.platform === "win32" ? "junction" : "dir");
+    const candidate = await classifyRetentionCandidate(record, 2);
+    assert.equal(candidate.state, "blocked");
+    assert.match(candidate.reason, /Path escapes session root: /);
+    assert.doesNotMatch(candidate.reason, /Review artifact missing/);
+    assert.equal((await buildRetentionDryRunReport([record], 2)).exitCode, 1);
+  });
+
+  await t.test("unknown records still outrank blocked records in the exit code", async () => {
+    const { cwd, record } = await reviewedSession("ret-precedence-");
+    await rm(join(cwd, artifactRelative));
+    assert.equal((await buildRetentionDryRunReport([record], 2)).exitCode, 1);
+    const unknownRecord = { ...record, sessionId: "s2", workflowRunId: "missing-run" };
+    assert.equal((await classifyRetentionCandidate(unknownRecord, 2)).state, "unknown");
+    const mixed = await buildRetentionDryRunReport([record, unknownRecord], 2);
+    assert.equal(mixed.unknown.length, 1);
+    assert.equal(mixed.blocked.length, 1);
+    assert.equal(mixed.exitCode, 2);
+  });
 });
 
 test("final review conflict and failure paths", async () => {

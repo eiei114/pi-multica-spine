@@ -14,8 +14,17 @@ const ANSI = {
   yellow: "\u001B[33m",
 };
 
+/**
+ * A physical JSONL line that carries no record: empty, or only spaces/tabs/CR.
+ * Interior CRLF blank lines and space/tab-only lines must not become counted
+ * "unknown" records, while a nonblank malformed line still counts as one.
+ */
+function isBlankJsonlLine(line: string): boolean {
+  return line.trim().length === 0;
+}
+
 export function parseJsonlLines(content: string): string[] {
-  return content.trim().split(/\n+/).filter(Boolean);
+  return content.trim().split(/\n+/).filter((line) => !isBlankJsonlLine(line));
 }
 
 function parseJsonlStatusFallback(line: string): string {
@@ -177,10 +186,14 @@ function* iterateJsonlLines(content: string): Generator<string> {
   while (lineStart < contentEnd) {
     const lineEnd = content.indexOf("\n", lineStart);
     if (lineEnd === -1 || lineEnd >= contentEnd) {
-      yield content.slice(lineStart, contentEnd);
+      const line = content.slice(lineStart, contentEnd);
+      if (!isBlankJsonlLine(line)) yield line;
       return;
     }
-    if (lineEnd > lineStart) yield content.slice(lineStart, lineEnd);
+    if (lineEnd > lineStart) {
+      const line = content.slice(lineStart, lineEnd);
+      if (!isBlankJsonlLine(line)) yield line;
+    }
 
     lineStart = lineEnd + 1;
     while (lineStart < contentEnd && content[lineStart] === "\n") lineStart++;

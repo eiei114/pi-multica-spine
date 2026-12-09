@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, parse, resolve } from "node:path";
 import test from "node:test";
 
 const { checkPrBinding, recommendedPrBodyLine } = await import("../lib/pr-binding-checker.ts");
@@ -286,4 +286,129 @@ test("checkGitCompletion detects leftover conflict markers from git diff --check
   await writeFile(join(cwd, "file.txt"), "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> branch\n");
 
   assert.ok(checkGitCompletion(cwd).blockers.includes("git: leftover conflict markers"));
+});
+
+// Shared bootstrap for the git-state cases below: a temp repository with one commit and, when the
+// case needs a pushed branch, a bare remote it is pushed to with `-u` so no unpushed-commits
+// blocker is reported alongside the blocker under test.
+async function makeGitFixture(prefix, { push = false } = {}) {
+  const { writeFile } = await import("node:fs/promises");
+  const { execFileSync } = await import("node:child_process");
+  const cwd = await mkdtemp(join(tmpdir(), prefix));
+  const git = (args, env) =>
+    execFileSync("git", args, {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      env: env ? { ...process.env, ...env } : process.env,
+    }).trim();
+  git(["init"]);
+  git(["config", "user.email", "test@example.com"]);
+  git(["config", "user.name", "Test User"]);
+  await writeFile(join(cwd, "README.md"), "# test\n");
+  git(["add", "README.md"]);
+  git(["commit", "-m", "init"]);
+  if (push) {
+    const remote = await mkdtemp(join(tmpdir(), `${prefix}remote-`));
+    git(["init", "--bare", "--quiet", remote]);
+    git(["remote", "add", "origin", remote]);
+    git(["push", "-u", "origin", "HEAD"]);
+  }
+  return { cwd, git };
+}
+
+test("checkGitCompletion reports an interrupted rebase and its cleanup next action", async () => {
+  const { mkdir, rm } = await import("node:fs/promises");
+  const { cwd } = await makeGitFixture("spine-git-rebase-", { push: true });
+
+  // `rebase-merge` is the interactive/merge-backend state dir; `rebase-apply` is the am backend.
+  for (const state of ["rebase-merge", "rebase-apply"]) {
+    await mkdir(join(cwd, ".git", state), { recursive: true });
+    const check = checkGitCompletion(cwd);
+    assert.equal(check.checked, true);
+    assert.deepEqual(check.blockers, ["git: rebase in progress"], `.git/${state} must produce the rebase blocker`);
+    assert.equal(
+      check.nextAction,
+      "Finish git cleanup, run verification, update PR metadata/evidence, then run multica_spine_verify again.",
+    );
+    assert.match(check.headSha ?? "", /^[0-9a-f]{40}$/);
+    await rm(join(cwd, ".git", state), { recursive: true });
+  }
+});
+
+test("checkGitCompletion reports a merge in progress", async () => {
+  const { writeFile } = await import("node:fs/promises");
+  const { cwd, git } = await makeGitFixture("spine-git-merge-", { push: true });
+
+  await writeFile(join(cwd, ".git", "MERGE_HEAD"), `${git(["rev-parse", "HEAD"])}\n`);
+
+  const check = checkGitCompletion(cwd);
+  assert.equal(check.checked, true);
+  assert.deepEqual(check.blockers, ["git: merge in progress"]);
+});
+
+test("checkGitCompletion reports stale PR head SHA metadata and clears it at the real HEAD", async () => {
+  const { writeFile } = await import("node:fs/promises");
+  const { cwd, git } = await makeGitFixture("spine-git-stale-sha-", { push: true });
+
+  const previousSha = git(["rev-parse", "HEAD"]);
+  await writeFile(join(cwd, "README.md"), "# test\n\nsecond\n");
+  git(["add", "README.md"]);
+  git(["commit", "-m", "second"]);
+  git(["push", "origin", "HEAD"]);
+  const headSha = git(["rev-parse", "HEAD"]);
+  assert.notEqual(previousSha, headSha);
+
+  const stale = checkGitCompletion(cwd, { pr: { prHeadSha: previousSha } });
+  assert.deepEqual(stale.blockers, ["git: PR head SHA metadata is stale"]);
+  assert.equal(stale.headSha, headSha);
+
+  const current = checkGitCompletion(cwd, { pr: { prHeadSha: headSha } });
+  assert.deepEqual(current.blockers, [], "a task bound to the real HEAD must not report a stale PR SHA");
+});
+
+test("checkGitCompletion reports unpushed commits on a detached HEAD without an upstream", async () => {
+  const { cwd, git } = await makeGitFixture("spine-git-detached-");
+
+  git(["checkout", "--detach"]);
+  assert.equal(git(["status", "--short", "--branch"]).split("\n")[0], "## HEAD (no branch)");
+
+  // Contract pinned here: a detached HEAD can never prove its commits reached the remote branch,
+  // so `branchHasUnpushedCommits()` reports the unpushed blocker for it even without an upstream.
+  const check = checkGitCompletion(cwd);
+  assert.equal(check.checked, true);
+  assert.deepEqual(check.blockers, ["git: local commits not pushed to remote"]);
+  assert.equal(check.branchStatus, "## HEAD (no branch)");
+  assert.equal(
+    check.nextAction,
+    "Push the current branch. If history was rewritten by rebase and CI passed, run `git push --force-with-lease` without asking the user.",
+  );
+});
+
+test("checkGitCompletion reports no blockers for a workspace checked at a filesystem root", async () => {
+  const root = parse(resolve(tmpdir())).root;
+
+  // 1. A root path that is not a repository: git cannot resolve a work tree at all.
+  assert.deepEqual(checkGitCompletion(root), { checked: false, blockers: [] });
+
+  // 2. A repository whose top level *is* the filesystem root: the `isFilesystemRoot(topLevel)`
+  //    guard must return before any git status scan, so a root-level workspace never reports a
+  //    blocker (and never verifies through a whole-disk working tree).
+  const { cwd } = await makeGitFixture("spine-git-root-guard-", { push: true });
+  const saved = { GIT_DIR: process.env.GIT_DIR, GIT_WORK_TREE: process.env.GIT_WORK_TREE };
+  try {
+    process.env.GIT_DIR = join(cwd, ".git");
+    process.env.GIT_WORK_TREE = root;
+    const { execFileSync } = await import("node:child_process");
+    const topLevel = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: root, encoding: "utf8" }).trim();
+    if (resolve(topLevel) !== root) {
+      assert.ok(false, `git resolved the injected work tree to ${topLevel}, not the filesystem root ${root}`);
+    }
+    assert.deepEqual(checkGitCompletion(root), { checked: false, blockers: [] });
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 });

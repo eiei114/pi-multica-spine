@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { validateChangelog } from "../scripts/check-changelog.mjs";
 import {
@@ -17,6 +22,7 @@ import {
   validateReadmeDocsSectionAlignment,
   validateReadmePackageContents,
   validateReadmeToolAlignment,
+  validateReadmeVersionScopeMarkers,
   validateRoadmapFreshness,
   runCheckReadme,
 } from "../scripts/check-readme.mjs";
@@ -491,6 +497,54 @@ test("validateReadme rejects stray fence closer after maintenance-build entry sk
   assert.match(result.errors.join("\n"), /stray fenced-code closer after maintenance-build entry skill/);
 });
 
+test("validateReadmeVersionScopeMarkers rejects a marker older than the current minor line", () => {
+  const content = [
+    "```bash",
+    "pi install npm:pi-multica-spine@0.12.25",
+    "```",
+    "",
+    "## Workflow operations (v0.5.0+)",
+  ].join("\n");
+  const result = validateReadmeVersionScopeMarkers(content, "0.12.26");
+  assert.equal(result.ok, false);
+  assert.match(result.errors.join("\n"), /version marker \(v0\.5\.0\+\) is older than the current minor line 0\.12/);
+});
+
+test("validateReadmeVersionScopeMarkers accepts current, differing-patch and absent markers", () => {
+  const content = [
+    "## Workflow operations (v0.12+)",
+    "",
+    "## Older notes (v0.12.24+)",
+    "",
+    "## Workflow operations",
+  ].join("\n");
+  const result = validateReadmeVersionScopeMarkers(content, "0.12.26");
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.markers.map((marker) => marker.minor), ["0.12", "0.12"]);
+});
+
+test("validateReadmeVersionScopeMarkers skips the comparison when the version is unavailable", () => {
+  const result = validateReadmeVersionScopeMarkers("## Workflow operations (v0.5.0+)", undefined);
+  assert.equal(result.ok, true);
+  assert.equal(result.markers.length, 1);
+});
+
+test("validateReadme wires the version-scope marker guard when asked", () => {
+  const content = [
+    "```bash",
+    "pi install npm:pi-multica-spine@0.12.7",
+    "```",
+    "",
+    "## Workflow operations (v0.5.0+)",
+  ].join("\n");
+  const guarded = validateReadme(content, { version: "0.12.7", validateVersionScopeMarkers: true });
+  assert.equal(guarded.ok, false);
+  assert.match(guarded.errors.join("\n"), /version marker/);
+
+  const unguarded = validateReadme(content, { version: "0.12.7" });
+  assert.equal(unguarded.errors.some((error) => error.includes("version marker")), false);
+});
+
 test("parseCoverageSummary averages lib and extension ts files", () => {
   const output = [
     "ℹ lib                                 |        |          |         |",
@@ -503,6 +557,57 @@ test("parseCoverageSummary averages lib and extension ts files", () => {
   assert.equal(summary.fileCount, 2);
   assert.equal(summary.lines, 75);
 });
+
+test("coverage parsing resets the section for bare TypeScript rows in a CRLF report", () => {
+  const output = [
+    "ℹ lib                                 |        |          |         |",
+    "ℹ  index.ts                          |  80.50 |    60.00 |   90.00 |",
+    "ℹ tests                               |        |          |         |",
+    "ℹ  index.ts                          |  10.00 |    20.00 |   30.00 |",
+    "ℹ extensions                          |        |          |         |",
+    "ℹ  index.ts                          |  70.00 |    75.50 |   80.50 |",
+  ].join("\r\n");
+
+  const expectedFiles = [
+    { file: "lib/index.ts", lines: 80.5, branches: 60, functions: 90 },
+    { file: "extensions/index.ts", lines: 70, branches: 75.5, functions: 80.5 },
+  ];
+  assert.deepEqual(parseCoverageFileRows(output), expectedFiles);
+  assert.deepEqual(parseCoverageSummary(output), {
+    lines: 75.25,
+    branches: 67.75,
+    functions: 85.25,
+    fileCount: 2,
+    files: expectedFiles,
+  });
+});
+
+const coverageGateScript = fileURLToPath(new URL("../scripts/coverage-gate.mjs", import.meta.url));
+
+for (const { name, report, stderr } of [
+  {
+    name: "missing",
+    stderr: 'coverage gate: cannot read "saved coverage.txt" (ENOENT); check the report path and permissions.',
+  },
+  {
+    name: "unrecognized",
+    report: "This is not a Node test coverage report.\n",
+    stderr: 'coverage gate: invalid coverage report "saved coverage.txt": could not parse lib/extensions TypeScript coverage rows; use output from node --experimental-test-coverage --test.',
+  },
+]) {
+  test(`coverage gate CLI reports a ${name} saved report without a stack trace`, (t) => {
+    const cwd = mkdtempSync(join(tmpdir(), "coverage-gate-"));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    const reportPath = "saved coverage.txt";
+    if (report !== undefined) writeFileSync(join(cwd, reportPath), report);
+
+    const result = spawnSync(process.execPath, [coverageGateScript, reportPath], { cwd, encoding: "utf8" });
+    assert.ifError(result.error);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, "");
+    assert.equal(result.stderr.trimEnd(), stderr);
+  });
+}
 
 test("evaluateCoverage enforces thresholds", () => {
   const pass = evaluateCoverage({ lines: 76, branches: 69, functions: 79 });
