@@ -6,6 +6,15 @@ This project follows semantic versioning.
 
 ## [Unreleased]
 
+## [0.12.33] - 2026-12-13
+
+### Changed
+
+- The ROADMAP candidate-seed table no longer lists work that already shipped. `R-MNT-48`, `R-MNT-49` and `R-MNT-50` move to `## Completed seeds (reference)` with the script or document that proves each one (`scripts/check-changelog.mjs` `validateChangelog`, `docs/release.md`, `scripts/check-pack-contents.mjs` `packDryRunDocument`), so the daily seed planner stops handing out shipped rows.
+- Three replacement candidates point at gaps that are still open: `check:readme` guards for a seed row that is both open and completed, for a `Refreshed for <year-week> on <date>` marker older than the newest dated CHANGELOG release, and for `Vault entry` / `Entry skills` status rows that no longer resolve in the tree.
+- The ROADMAP `Published version` row records `0.12.30`, the version actually published on npm (`npm view pi-multica-spine version`), instead of the stale `0.12.25`; the README install pin follows it.
+- The ROADMAP freshness header and status row are refreshed to 2026-12-13 (2026-W50), and the `Working-tree version` row stays equal to `package.json`.
+
 ## [0.12.32] - 2026-12-10
 
 ### Fixed
