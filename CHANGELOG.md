@@ -6,6 +6,11 @@ This project follows semantic versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- `npm run ci` now runs `review:guardrails` right after `check:production-gate`, so a contributor's local gate fails on the same guard that `.github/workflows/ci.yml` runs before it. The rest of the chain keeps its order, and the workflow keeps its dedicated step, triggers, `permissions: contents: read` and pinned actions; the README `## Development` description names the new step.
+- `tests/ci-workflow-parity.test.mjs` reads `package.json` and `.github/workflows/ci.yml` and fails when a workflow `npm run <script>` step is not reachable from `scripts.ci` (transitively, through nested `npm run` references), so a workflow-only step cannot drift away from the local gate again. Steps that must stay CI-only go on the commented `CI_ONLY_SCRIPT_STEPS` list; `npm ci` needs no entry because it is an install command, not an `npm run <script>` step.
+
 ## [0.12.33] - 2026-12-13
 
 ### Changed
