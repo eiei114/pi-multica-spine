@@ -253,8 +253,12 @@ export function extractRoadmapDocumentedVersions(content = "") {
   };
 }
 
-function extractRoadmapCandidateSection(content) {
-  const headingMatch = content.match(/^## Candidate maintenance seeds\b.*$/m);
+const ROADMAP_CANDIDATE_HEADING = /^## Candidate maintenance seeds\b.*$/m;
+const ROADMAP_COMPLETED_HEADING = /^## Completed seeds \(reference\).*$/m;
+const ROADMAP_SEED_ID = /^R-MNT-\d+$/;
+
+function extractRoadmapSection(content, headingPattern) {
+  const headingMatch = content.match(headingPattern);
   if (!headingMatch) {
     return null;
   }
@@ -263,12 +267,19 @@ function extractRoadmapCandidateSection(content) {
   return nextHeading === -1 ? rest : rest.slice(0, nextHeading);
 }
 
-export function extractOpenRoadmapSeeds(content = "") {
-  const section = extractRoadmapCandidateSection(content);
-  if (section === null) {
-    return null;
-  }
+function extractRoadmapCandidateSection(content) {
+  return extractRoadmapSection(content, ROADMAP_CANDIDATE_HEADING);
+}
 
+function extractRoadmapCompletedSection(content) {
+  return extractRoadmapSection(content, ROADMAP_COMPLETED_HEADING);
+}
+
+// One row parser for both ROADMAP seed tables. A single seed ID is either plain
+// (`R-MNT-47`, an open row) or struck through (`~~R-MNT-43~~`, a seed that is
+// already closed). Trailing `R-MNT-a..b` range shorthand is not expanded here: it
+// never matches ROADMAP_SEED_ID, so a range row carries no single ID to compare.
+function extractRoadmapSeedRows(section = "") {
   return section.split("\n").flatMap((line) => {
     const trimmed = line.trim();
     if (!trimmed.startsWith("|")) {
@@ -278,12 +289,46 @@ export function extractOpenRoadmapSeeds(content = "") {
       .split("|")
       .slice(1, trimmed.endsWith("|") ? -1 : undefined)
       .map((cell) => cell.trim());
-    const [id, task = "", estimate = "", scopeNote = ""] = cells;
-    if (!/^R-MNT-\d+$/.test(id ?? "")) {
+    const rawId = cells[0] ?? "";
+    const struck = /^~~.*~~$/.test(rawId);
+    const id = rawId.replace(/^~~/, "").replace(/~~$/, "").trim();
+    if (!ROADMAP_SEED_ID.test(id)) {
       return [];
     }
-    return [{ id, task, estimate, scopeNote }];
+    return [{ id, struck, cells }];
   });
+}
+
+export function extractOpenRoadmapSeeds(content = "") {
+  const section = extractRoadmapCandidateSection(content);
+  if (section === null) {
+    return null;
+  }
+
+  return extractRoadmapSeedRows(section)
+    .filter((row) => !row.struck)
+    .map((row) => {
+      const [id, task = "", estimate = "", scopeNote = ""] = row.cells;
+      return { id, task, estimate, scopeNote };
+    });
+}
+
+// Seed IDs that are still advertised as open work AND recorded as completed. A
+// struck-through candidate row is already closed, so it is not reported here even
+// when the same ID appears in the completed table. Returns an empty list when
+// either section is absent, so the duplicate guard never invents a new failure.
+export function extractDuplicateRoadmapSeedIds(content = "") {
+  const candidateSection = extractRoadmapCandidateSection(content);
+  const completedSection = extractRoadmapCompletedSection(content);
+  if (candidateSection === null || completedSection === null) {
+    return [];
+  }
+
+  const openCandidateIds = extractRoadmapSeedRows(candidateSection)
+    .filter((row) => !row.struck)
+    .map((row) => row.id);
+  const completedIds = new Set(extractRoadmapSeedRows(completedSection).map((row) => row.id));
+  return [...new Set(openCandidateIds)].filter((id) => completedIds.has(id));
 }
 
 function hasRoadmapSeedScope(seed) {
@@ -309,7 +354,14 @@ export function validateRoadmapFreshness(content, packageVersion, { minOpenSeeds
   const openSeeds = extractOpenRoadmapSeeds(content);
   if (openSeeds === null) {
     errors.push("ROADMAP Candidate maintenance seeds section missing");
-    return { ok: false, errors, versions, openSeeds: [], scopedSeeds: [] };
+    return { ok: false, errors, versions, openSeeds: [], scopedSeeds: [], duplicateSeeds: [] };
+  }
+
+  const duplicateSeeds = extractDuplicateRoadmapSeedIds(content);
+  if (duplicateSeeds.length > 0) {
+    errors.push(
+      `ROADMAP seed IDs are both open and completed: ${duplicateSeeds.join(", ")}`,
+    );
   }
 
   const unscopedSeeds = openSeeds.filter((seed) => !hasRoadmapSeedScope(seed));
@@ -326,7 +378,7 @@ export function validateRoadmapFreshness(content, packageVersion, { minOpenSeeds
     );
   }
 
-  return { ok: errors.length === 0, errors, versions, openSeeds, scopedSeeds };
+  return { ok: errors.length === 0, errors, versions, openSeeds, scopedSeeds, duplicateSeeds };
 }
 
 export function validateReadme(content, { version, ciScript, extensionSource, roadmapContent, packageFiles, validateRegisteredTools = false, validateDocsSection = false, validatePackageContents = false, validateVersionScopeMarkers = false } = {}) {

@@ -8,6 +8,7 @@ This project follows semantic versioning.
 
 ### Changed
 
+- `check:readme` now fails on a seed ID that is still open in `## Candidate maintenance seeds` and also recorded in `## Completed seeds (reference)`: `validateRoadmapFreshness` reports the overlapping IDs through the new exported `extractDuplicateRoadmapSeedIds`, so a row that shipped cannot stay advertised to the seed planner. A struck-through candidate row is already closed, so it is neither counted as open nor reported as a duplicate, and the check still passes when a seed table is absent. `MIN_OPEN_ROADMAP_SEEDS`, the scope-note message and the version messages are unchanged.
 - `npm run ci` now runs `review:guardrails` right after `check:production-gate`, so a contributor's local gate fails on the same guard that `.github/workflows/ci.yml` runs before it. The rest of the chain keeps its order, and the workflow keeps its dedicated step, triggers, `permissions: contents: read` and pinned actions; the README `## Development` description names the new step.
 - `tests/ci-workflow-parity.test.mjs` reads `package.json` and `.github/workflows/ci.yml` and fails when a workflow `npm run <script>` step is not reachable from `scripts.ci` (transitively, through nested `npm run` references), so a workflow-only step cannot drift away from the local gate again. Steps that must stay CI-only go on the commented `CI_ONLY_SCRIPT_STEPS` list; `npm ci` needs no entry because it is an install command, not an `npm run <script>` step.
 

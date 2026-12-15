@@ -11,6 +11,7 @@ import {
   buildReadmeDocsSectionLine,
   extractCiCheckScripts,
   extractDevelopmentSection,
+  extractDuplicateRoadmapSeedIds,
   extractOpenRoadmapSeeds,
   extractReadmePackageContentsPaths,
   extractRegisteredToolNames,
@@ -111,6 +112,36 @@ const sampleRoadmap = [
 const samplePreparedRoadmap = sampleRoadmap
   .replace("| Published version | **0.12.7** (npm) |", "| Published version | **0.12.17** (npm; 0.12.18 prepared, publication pending) |")
   .replace("| Working-tree version | `0.12.7` |", "| Working-tree version | `0.12.18` |");
+
+// Three open seeds plus one struck-through candidate that is also recorded in the
+// completed table: the closed row must not count as open and must not be reported
+// as a duplicate.
+const sampleRoadmapWithCompletedSeeds = [
+  "# Roadmap",
+  "",
+  "## Current release status",
+  "",
+  "| Item | Value |",
+  "| --- | --- |",
+  "| Published version | **0.12.7** (npm) |",
+  "| Working-tree version | `0.12.7` |",
+  "",
+  "## Candidate maintenance seeds",
+  "",
+  "| ID | Task | Est. | Why needed |",
+  "| --- | --- | --- | --- |",
+  "| R-MNT-45 | First scoped task | ~30 min | Keeps the first lane healthy |",
+  "| R-MNT-46 | Second scoped task | ~45 min | Keeps the second lane healthy |",
+  "| R-MNT-47 | Third scoped task | ~60 min | Keeps the third lane healthy |",
+  "| ~~R-MNT-44~~ | Retired task | ~30 min | Kept only as the closed-row example |",
+  "",
+  "## Completed seeds (reference)",
+  "",
+  "| ID | Done in |",
+  "| --- | --- |",
+  "| ~~R-MNT-38..40~~ | v0.8.0 |",
+  "| ~~R-MNT-44~~ | Current release |",
+].join("\n");
 
 test("extractCiCheckScripts returns check:* scripts from package ci", () => {
   assert.deepEqual(extractCiCheckScripts(sampleCiScript), [
@@ -398,6 +429,33 @@ test("validateRoadmapFreshness rejects too few or unscoped open seeds", () => {
   assert.equal(result.ok, false);
   assert.match(result.errors.join("\n"), /missing scope notes.*R-MNT-47/);
   assert.match(result.errors.join("\n"), /at least 3 open seed entries with scope notes; found 1/);
+});
+
+test("validateRoadmapFreshness accepts a closed candidate that is also recorded as completed", () => {
+  const result = validateRoadmapFreshness(sampleRoadmapWithCompletedSeeds, "0.12.7");
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.duplicateSeeds, []);
+  assert.deepEqual(extractDuplicateRoadmapSeedIds(sampleRoadmapWithCompletedSeeds), []);
+  assert.deepEqual(result.openSeeds.map((seed) => seed.id), ["R-MNT-45", "R-MNT-46", "R-MNT-47"]);
+});
+
+test("validateRoadmapFreshness fails when one seed ID is both open and completed", () => {
+  const roadmap = sampleRoadmapWithCompletedSeeds.replace(
+    "| ~~R-MNT-44~~ | Current release |",
+    "| ~~R-MNT-44~~ | Current release |\n| ~~R-MNT-46~~ | Current release |",
+  );
+  const result = validateRoadmapFreshness(roadmap, "0.12.7");
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.duplicateSeeds, ["R-MNT-46"]);
+  assert.match(result.errors.join("\n"), /both open and completed: R-MNT-46/);
+  assert.deepEqual(extractDuplicateRoadmapSeedIds(roadmap), ["R-MNT-46"]);
+});
+
+test("extractDuplicateRoadmapSeedIds reports nothing when either seed table is absent", () => {
+  const roadmap = sampleRoadmap.replace("## Completed seeds (reference)", "## Release notes");
+  assert.deepEqual(extractDuplicateRoadmapSeedIds(roadmap), []);
+  const candidateLess = sampleRoadmapWithCompletedSeeds.replace("## Candidate maintenance seeds", "## Candidate backlog");
+  assert.deepEqual(extractDuplicateRoadmapSeedIds(candidateLess), []);
 });
 
 test("validateReadme accepts current README and roadmap shape", () => {
