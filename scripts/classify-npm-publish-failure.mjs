@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
+import { packEntries, parsePackJson } from "./check-pack-contents.mjs";
 import { importSpineLib } from "./spine-lib-import.mjs";
 
 const {
@@ -14,11 +15,13 @@ function readStderr(path) {
   return readFileSync(path, "utf8");
 }
 
+/** `npm pack --json` reports `shasum` on the entry itself; only the registry nests it under `dist`. */
+export function packShasum(packDocument) {
+  return packEntries(packDocument)[0]?.shasum;
+}
+
 function localPackShasum() {
-  const output = execFileSync("npm", ["pack", "--dry-run", "--json"], { encoding: "utf8" });
-  const entries = JSON.parse(output);
-  const entry = Array.isArray(entries) ? entries[0] : entries;
-  return entry?.dist?.shasum;
+  return packShasum(parsePackJson(execFileSync("npm", ["pack", "--dry-run", "--json"], { encoding: "utf8" })));
 }
 
 function publishedShasum(name, version) {

@@ -5,6 +5,7 @@ import {
   classifyNpmPublishFailure,
   shouldTreatNpmPublishFailureAsSuccess,
 } from "../lib/npm-publish-classify.ts";
+import { packShasum } from "../scripts/classify-npm-publish-failure.mjs";
 
 const BENIGN_STDERR = `npm error code E403
 npm error 403 403 Forbidden - PUT https://registry.npmjs.org/pi-multica-spine - You cannot publish over the previously published versions: 0.6.0.`;
@@ -37,4 +38,11 @@ test("classifies auth errors as auth_failure", () => {
 test("classifies missing package as not_found", () => {
   const input = { stderr: "npm error code E404\nnpm error 404 Not Found" };
   assert.equal(classifyNpmPublishFailure(input), "not_found");
+});
+
+test("reads the local shasum from every npm pack --json shape", () => {
+  const entry = { name: "pi-multica-spine", shasum: "abc123", files: [{ path: "README.md" }] };
+  for (const packDocument of [[entry], entry, { "pi-multica-spine": entry }]) {
+    assert.equal(packShasum(packDocument), "abc123");
+  }
 });

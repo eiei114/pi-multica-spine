@@ -62,18 +62,19 @@ export function normalizeAllowlistEntry(entry = "") {
 }
 
 /**
- * Accept the shapes `npm pack --json` has used: a top-level array, a flat
- * object carrying `files`, or a name -> entry map.
+ * List the package entries in any shape `npm pack --json` has used: a top-level
+ * array, a flat object carrying `files`, or the name -> entry map of npm 12.
  */
+export function packEntries(packDocument) {
+  if (Array.isArray(packDocument)) return packDocument;
+  return packDocument.files ? [packDocument] : Object.values(packDocument);
+}
+
 export function extractPackedPaths(packDocument) {
   if (packDocument === null || packDocument === undefined) {
     return null;
   }
-  const entries = Array.isArray(packDocument)
-    ? packDocument
-    : packDocument.files
-      ? [packDocument]
-      : Object.values(packDocument);
+  const entries = packEntries(packDocument);
   const paths = [];
   for (const entry of entries) {
     if (!entry || typeof entry !== "object" || !Array.isArray(entry.files)) {
