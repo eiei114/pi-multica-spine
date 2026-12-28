@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { extractPackedPaths, parsePackJson } from "./check-pack-contents.mjs";
 import { extractRoadmapDocumentedVersions } from "./check-readme.mjs";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -45,9 +46,13 @@ function packedFiles() {
   const npmCli = process.env.npm_execpath;
   assert.ok(npmCli, "npm_execpath is required; run this guard through npm run review:guardrails");
   const output = execFileSync(process.execPath, [npmCli, ...target.args], { cwd: ROOT, encoding: "utf8" });
-  const result = JSON.parse(output);
-  assert.equal(result.length, 1, "npm pack must return exactly one package");
-  return { files: new Set(result[0].files.map((item) => item.path)), prefix: target.prefix };
+  const document = parsePackJson(output);
+  // npm 12 returns a name -> entry map where earlier versions returned an array.
+  const packages = Array.isArray(document) || document.files ? [document].flat() : Object.values(document);
+  assert.equal(packages.length, 1, "npm pack must return exactly one package");
+  const paths = extractPackedPaths(document);
+  assert.ok(paths, "npm pack must list the packed files");
+  return { files: new Set(paths), prefix: target.prefix };
 }
 
 function checkReleaseState() {
