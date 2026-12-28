@@ -17,6 +17,7 @@ This project follows semantic versioning.
 ### Fixed
 
 - `review:guardrails` accepts the `npm pack --json` shape of npm 12 (a name-to-entry map). The publish workflow installs `npm@latest`, so the array-only check stopped 0.12.34 before it reached npm.
+- The publish failure classifier reads the local tarball checksum from the field `npm pack --json` really uses, so a duplicate-publish rejection whose published checksum differs now fails instead of passing as already published.
 
 ## [0.12.34] - 2026-12-29
 
