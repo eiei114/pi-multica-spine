@@ -12,6 +12,13 @@ This project follows semantic versioning.
 - `npm run ci` now runs `review:guardrails` right after `check:production-gate`, so a contributor's local gate fails on the same guard that `.github/workflows/ci.yml` runs before it. The rest of the chain keeps its order, and the workflow keeps its dedicated step, triggers, `permissions: contents: read` and pinned actions; the README `## Development` description names the new step.
 - `tests/ci-workflow-parity.test.mjs` reads `package.json` and `.github/workflows/ci.yml` and fails when a workflow `npm run <script>` step is not reachable from `scripts.ci` (transitively, through nested `npm run` references), so a workflow-only step cannot drift away from the local gate again. Steps that must stay CI-only go on the commented `CI_ONLY_SCRIPT_STEPS` list; `npm ci` needs no entry because it is an install command, not an `npm run <script>` step.
 
+## [0.12.34] - 2026-12-29
+
+### Changed
+
+- Pin the Pi SDK dev/test dependencies to 1.10.0 (Dependabot `pi-sdk` group, PR #174) and realign `scripts/pi-sdk-smoke-contract.mjs`, `tests/pi-sdk-smoke-contract.test.mjs` and `docs/verification/pi-sdk-smoke.json` with the installed 1.10.0 SDK so `smoke:pi` passes against the actual Pi host.
+- `check:template` now requires the Pi dev-dependency baseline `1.10.x` instead of `1.7.x`, so a 1.10.0 pin no longer fails the guardrail. Pi 1.10.0's breaking change is in the `codemode` tool's `reachesTools`, which now returns no tools in favor of pending namespaces; this extension references neither `codemode` nor pending namespaces, so `build`, `typecheck` and the unit suite pass against 1.10.0 without a source change.
+
 ## [0.12.33] - 2026-12-13
 
 ### Changed
